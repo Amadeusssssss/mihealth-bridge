@@ -203,16 +203,29 @@ class XiaomiAuthManager:
 
     def start_qr_login(self) -> Dict[str, Any]:
         """Request a Xiaomi QR login URL and start background long-polling."""
-        params = urllib.parse.urlencode(
-            {
-                "_qrsize": "240",
-                "qs": f"%3Fsid%3D{SID}%26_json%3Dtrue",
-                "sid": SID,
-                "_group": "DEFAULT",
-                "_locale": "zh_CN",
-                "callback": "https://account.xiaomi.com",
-            }
-        )
+        query_params: Dict[str, str] = {
+            "_qrsize": "240",
+            "qs": f"%3Fsid%3D{SID}%26_json%3Dtrue",
+            "sid": SID,
+            "_group": "DEFAULT",
+            "_locale": "zh_CN",
+        }
+        try:
+            sl_req = urllib.request.Request(
+                f"https://account.xiaomi.com/pass/serviceLogin?sid={SID}&_json=true",
+                headers={"User-Agent": USER_AGENT, "Accept": "application/json, text/plain, */*"},
+                method="GET",
+            )
+            with urllib.request.urlopen(sl_req, timeout=15) as sl_resp:
+                sl_data = _parse_xiaomi_json(sl_resp.read().decode("utf-8", errors="replace"))
+            if sl_data.get("callback"):
+                query_params["callback"] = str(sl_data["callback"])
+            if sl_data.get("qs"):
+                query_params["qs"] = str(sl_data["qs"])
+        except Exception:
+            pass
+
+        params = urllib.parse.urlencode(query_params)
         url = f"https://account.xiaomi.com/longPolling/loginUrl?{params}"
         req = urllib.request.Request(
             url,
