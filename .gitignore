@@ -1,0 +1,23 @@
+# Runtime & sensitive data
+data/
+*.db
+*.db-wal
+*.db-shm
+auth.json
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

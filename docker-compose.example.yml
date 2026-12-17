@@ -1,0 +1,23 @@
+services:
+  mihealth-bridge:
+    build: .
+    image: mihealth-bridge:local
+    container_name: mihealth-bridge
+    restart: unless-stopped
+    ports:
+      - "8125:8125"
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=8125
+      - DATA_DIR=/data
+      - HA_CONFIG_DIR=/ha_config
+      - XIAOMI_REGION=cn
+      - SYNC_INTERVAL_MINUTES=30
+      - INITIAL_SYNC_DAYS=90
+      - INCREMENTAL_SYNC_DAYS=7
+      - OPENGYM_URL=http://your-opengym-host:8080
+      - OPENGYM_API_TOKEN=
+      - OPENGYM_SYNC_DAYS=30
+    volumes:
+      - ./data:/data
+      - /path/to/homeassistant/config:/ha_config
