@@ -61,8 +61,6 @@ def signed_nonce(ssecurity: str, nonce: str) -> str:
 
 def sha1_sign(method: str, url: str, params: Dict[str, str], s_nonce: str) -> str:
     path = urllib.parse.urlparse(url).path
-    if path.startswith("/app/"):
-        path = path[4:]
     parts = [method.upper(), path]
     for k, v in params.items():
         parts.append(f"{k}={v}")
@@ -237,24 +235,30 @@ def aggregate_daily_metrics(
             }
         return by_date[d]
 
+    steps_seen: Dict[str, Dict[Tuple[int, str], Tuple[int, float, float]]] = {}
     for item in steps_items:
         val = _decode_item_value(item)
-        ts = int(item.get("time") or 0)
+        ts = int(item.get("time") or val.get("time") or 0)
         if ts <= 0:
             continue
         d = _ts_to_date(ts, tz_offset_hours)
         entry = ensure_day(d)
-        steps = _first_int(val, ("steps", "step"))
-        if steps is not None and (entry["steps"] is None or steps > entry["steps"]):
-            entry["steps"] = steps
-        kcal = _first_num(val, ("calories", "calorie", "kcal"))
-        if kcal is not None and (entry["calories_kcal"] is None or kcal > entry["calories_kcal"]):
-            entry["calories_kcal"] = round(kcal, 1)
-        dist = _first_num(val, ("distance",))
-        if dist is not None and (entry["distance_m"] is None or dist > entry["distance_m"]):
-            entry["distance_m"] = round(dist, 1)
+        sid = str(item.get("sid") or "")
+        steps = _first_int(val, ("steps", "step")) or 0
+        kcal = _first_num(val, ("calories", "calorie", "kcal")) or 0.0
+        dist = _first_num(val, ("distance",)) or 0.0
+        bucket = steps_seen.setdefault(d, {})
+        prev = bucket.get((ts, sid))
+        if prev is None or steps >= prev[0]:
+            bucket[(ts, sid)] = (steps, kcal, dist)
         entry["raw_parts"]["steps"] = item
         entry["updated_at"] = max(entry["updated_at"], int(item.get("update_time") or ts))
+
+    for d, bucket in steps_seen.items():
+        entry = ensure_day(d)
+        entry["steps"] = sum(v[0] for v in bucket.values())
+        entry["calories_kcal"] = round(sum(v[1] for v in bucket.values()), 1)
+        entry["distance_m"] = round(sum(v[2] for v in bucket.values()), 1)
 
     for item in rhr_items:
         val = _decode_item_value(item)

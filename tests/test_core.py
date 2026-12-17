@@ -90,7 +90,10 @@ class CoreTests(unittest.TestCase):
         assert ps_main is not None and ps_nap is not None
 
         dailies = aggregate_daily_metrics(
-            [{"time": 1765929600, "value": {"steps": 8420, "calories": 310}}],
+            [
+                {"sid": "s5", "time": 1765929600, "value": {"steps": 420, "calories": 15}},
+                {"sid": "s5", "time": 1765933200, "value": {"steps": 8000, "calories": 295}},
+            ],
             [{"time": 1765929600, "value": {"resting_hr": 56}}],
             [{"time": 1765929600, "value": {"bpm": 68}}, {"time": 1765933200, "value": {"bpm": 74}}],
         )
