@@ -302,14 +302,18 @@ class MiHealthStorage:
                 """
             ).fetchall()
 
-            # Deduplicate per day picking main sleep (longest duration)
+            # Deduplicate per day preferring wearable records with real sleep stages
             sleeps_raw = conn.execute(
                 """
                 SELECT date, bed_time, wake_time, duration_min, deep_min, light_min,
-                       rem_min, awake_min, score
+                       rem_min, awake_min, score, sid
                 FROM sleep_records
-                ORDER BY date DESC, duration_min DESC
-                LIMIT 30
+                ORDER BY
+                    date DESC,
+                    (CASE WHEN COALESCE(rem_min, 0) > 0 OR COALESCE(deep_min, 0) > 0 THEN 1 ELSE 0 END) DESC,
+                    (CASE WHEN sid NOT LIKE 'hlth.gen%' THEN 1 ELSE 0 END) DESC,
+                    duration_min DESC
+                LIMIT 60
                 """
             ).fetchall()
 

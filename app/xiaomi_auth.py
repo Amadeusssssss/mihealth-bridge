@@ -43,6 +43,7 @@ class AuthCredentials:
     ssecurity: str
     service_token: str
     device_id: str = ""
+    c_user_id: str = ""
     updated_at: int = 0
 
     def is_valid(self) -> bool:
@@ -74,6 +75,7 @@ class XiaomiAuthManager:
                 ssecurity=str(raw.get("ssecurity", "")),
                 service_token=str(raw.get("service_token", "")),
                 device_id=str(raw.get("device_id", "")),
+                c_user_id=str(raw.get("c_user_id", "")),
                 updated_at=int(raw.get("updated_at", 0)),
             )
             return creds if creds.is_valid() else None
@@ -111,7 +113,7 @@ class XiaomiAuthManager:
                     pass
 
     def login_with_passtoken(
-        self, user_id: str, pass_token: str, device_id: str = ""
+        self, user_id: str, pass_token: str, device_id: str = "", c_user_id: str = ""
     ) -> AuthCredentials:
         """Exchange userId + passToken for sid=miothealth serviceToken & ssecurity."""
         uid = str(user_id).strip()
@@ -125,6 +127,8 @@ class XiaomiAuthManager:
         cookie_parts = [f"userId={uid}", f"passToken={pt}"]
         if device_id:
             cookie_parts.append(f"deviceId={device_id}")
+        if c_user_id:
+            cookie_parts.append(f"cUserId={c_user_id}")
         cookie_header = "; ".join(cookie_parts)
 
         login_url = f"https://account.xiaomi.com/pass/serviceLogin?sid={SID}&_json=true"
@@ -168,10 +172,15 @@ class XiaomiAuthManager:
             raise AuthError(f"访问 serviceToken 回调地址失败: {exc}") from exc
 
         service_token = ""
+        jar_device_id = device_id
+        jar_c_uid = c_user_id or str(data.get("cUserId") or "")
         for cookie in jar:
             if cookie.name == "serviceToken" and cookie.value:
                 service_token = cookie.value
-                break
+            elif cookie.name == "deviceId" and cookie.value and not jar_device_id:
+                jar_device_id = cookie.value
+            elif cookie.name == "cUserId" and cookie.value and not jar_c_uid:
+                jar_c_uid = cookie.value
 
         if not service_token:
             raise AuthError("未能从回调响应中获取到 serviceToken")
@@ -181,7 +190,8 @@ class XiaomiAuthManager:
             pass_token=new_pt,
             ssecurity=ssecurity,
             service_token=service_token,
-            device_id=device_id,
+            device_id=jar_device_id,
+            c_user_id=jar_c_uid,
             updated_at=int(time.time()),
         )
         with self._lock:
@@ -199,6 +209,7 @@ class XiaomiAuthManager:
             user_id=creds.user_id,
             pass_token=creds.pass_token,
             device_id=creds.device_id,
+            c_user_id=creds.c_user_id,
         )
 
     def start_qr_login(self) -> Dict[str, Any]:
@@ -334,13 +345,20 @@ class XiaomiAuthManager:
             if code == 0 or ("passToken" in data and "userId" in data):
                 uid = str(data.get("userId") or "")
                 pt = str(data.get("passToken") or "")
+                c_uid = str(data.get("cUserId") or "")
                 location = str(data.get("location") or "")
                 ssecurity = str(data.get("ssecurity") or "")
                 try:
                     if pt and uid:
-                        creds = self.login_with_passtoken(uid, pt)
+                        try:
+                            creds = self.login_with_passtoken(uid, pt, c_user_id=c_uid)
+                        except AuthError:
+                            if location and ssecurity:
+                                creds = self._finish_location_login(uid, pt, ssecurity, location, c_uid)
+                            else:
+                                raise
                     elif location and ssecurity and uid:
-                        creds = self._finish_location_login(uid, pt, ssecurity, location)
+                        creds = self._finish_location_login(uid, pt, ssecurity, location, c_uid)
                     else:
                         raise AuthError("扫码成功但返回凭据不完整")
                     with self._lock:
@@ -365,7 +383,7 @@ class XiaomiAuthManager:
             time.sleep(1.5)
 
     def _finish_location_login(
-        self, user_id: str, pass_token: str, ssecurity: str, location: str
+        self, user_id: str, pass_token: str, ssecurity: str, location: str, c_user_id: str = ""
     ) -> AuthCredentials:
         jar = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -373,10 +391,15 @@ class XiaomiAuthManager:
         with opener.open(req, timeout=20) as resp:
             resp.read()
         service_token = ""
+        device_id = ""
+        c_uid = c_user_id
         for cookie in jar:
             if cookie.name == "serviceToken" and cookie.value:
                 service_token = cookie.value
-                break
+            elif cookie.name == "deviceId" and cookie.value and not device_id:
+                device_id = cookie.value
+            elif cookie.name == "cUserId" and cookie.value and not c_uid:
+                c_uid = cookie.value
         if not service_token:
             raise AuthError("未能从扫码回调中获取 serviceToken")
         creds = AuthCredentials(
@@ -384,6 +407,8 @@ class XiaomiAuthManager:
             pass_token=pass_token,
             ssecurity=ssecurity,
             service_token=service_token,
+            device_id=device_id,
+            c_user_id=c_uid,
             updated_at=int(time.time()),
         )
         with self._lock:

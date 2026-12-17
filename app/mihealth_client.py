@@ -183,6 +183,28 @@ def parse_sleep_record(item: Dict[str, Any], tz_offset_hours: int = 8) -> Option
     rem_min = _to_minutes(_first_num(val, ("sleep_rem_duration", "rem_sleep", "rem_duration", "rem", "rem_min")))
     awake_min = _to_minutes(_first_num(val, ("sleep_awake_duration", "awake_duration", "awake", "awake_min")))
 
+    if (
+        (deep_min or 0) == 0
+        and (light_min or 0) == 0
+        and (rem_min or 0) == 0
+        and isinstance(val.get("items"), list)
+    ):
+        stage_sec = {2: 0, 3: 0, 4: 0, 5: 0}
+        for seg in val["items"]:
+            if not isinstance(seg, dict):
+                continue
+            st = seg.get("state")
+            s_t = seg.get("start_time")
+            e_t = seg.get("end_time")
+            if st in stage_sec and isinstance(s_t, (int, float)) and isinstance(e_t, (int, float)) and e_t > s_t:
+                stage_sec[st] += int(e_t - s_t)
+        if any(stage_sec.values()):
+            deep_min = int(round(stage_sec[2] / 60.0))
+            light_min = int(round(stage_sec[3] / 60.0))
+            rem_min = int(round(stage_sec[4] / 60.0))
+            if awake_min in (None, 0) and stage_sec[5] > 0:
+                awake_min = int(round(stage_sec[5] / 60.0))
+
     if duration_min is None:
         parts = [x for x in (deep_min, light_min, rem_min) if x is not None]
         if parts:
@@ -381,9 +403,23 @@ class MiHealthClient:
         raise RuntimeError("健康云接口鉴权失败（重试后仍返回 401）")
 
     def fetch_metric(self, key: str, start_time: int, end_time: int) -> List[Dict[str, Any]]:
+        start_ts = int(start_time)
+        end_ts = int(end_time)
+        if key in ("steps", "heart_rate") and (end_ts - start_ts) > 7 * 86400:
+            all_items: List[Dict[str, Any]] = []
+            cur_start = start_ts
+            chunk_sec = 7 * 86400
+            while cur_start < end_ts:
+                cur_end = min(cur_start + chunk_sec, end_ts)
+                all_items.extend(self._fetch_metric_window(key, cur_start, cur_end))
+                cur_start = cur_end + 1
+            return all_items
+        return self._fetch_metric_window(key, start_ts, end_ts)
+
+    def _fetch_metric_window(self, key: str, start_time: int, end_time: int) -> List[Dict[str, Any]]:
         items: List[Dict[str, Any]] = []
         next_key: Optional[str] = None
-        for _ in range(20):
+        for _ in range(100):
             payload: Dict[str, Any] = {
                 "start_time": int(start_time),
                 "end_time": int(end_time),

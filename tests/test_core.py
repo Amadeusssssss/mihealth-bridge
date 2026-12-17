@@ -132,6 +132,55 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(merged2), 2)
         self.assertEqual(merged2[-1]["w"], 72.1)
 
+    def test_sleep_items_fallback_and_wearable_priority(self) -> None:
+        item_stages = {
+            "sid": "641725532",
+            "time": 1765929600,
+            "value": json.dumps(
+                {
+                    "bedtime": 1765900800,
+                    "wake_up_time": 1765927800,
+                    "duration": 450,
+                    "items": [
+                        {"state": 2, "start_time": 1765900800, "end_time": 1765907400},
+                        {"state": 3, "start_time": 1765907400, "end_time": 1765924800},
+                        {"state": 4, "start_time": 1765924800, "end_time": 1765927800},
+                    ],
+                }
+            ),
+        }
+        ps_wearable = parse_sleep_record(item_stages)
+        self.assertIsNotNone(ps_wearable)
+        assert ps_wearable is not None
+        self.assertEqual(ps_wearable["deep_min"], 110)
+        self.assertEqual(ps_wearable["light_min"], 290)
+        self.assertEqual(ps_wearable["rem_min"], 50)
+
+        ps_phone = parse_sleep_record(
+            {
+                "sid": "hlth.gen_12345",
+                "time": 1765929600,
+                "value": json.dumps(
+                    {
+                        "bedtime": 1765899000,
+                        "wake_up_time": 1765929000,
+                        "duration": 500,
+                        "sleep_deep_duration": 0,
+                        "sleep_light_duration": 0,
+                    }
+                ),
+            }
+        )
+        assert ps_phone is not None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            storage = MiHealthStorage(os.path.join(tmp, "mihealth.db"))
+            storage.upsert_sleeps([ps_phone, ps_wearable])
+            summary = storage.get_summary_data()
+            self.assertEqual(summary["sleep_duration_min"], 450)
+            self.assertEqual(summary["sleep_deep_min"], 110)
+            self.assertEqual(summary["sleep_rem_min"], 50)
+
 
 if __name__ == "__main__":
     unittest.main()
